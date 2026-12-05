@@ -91,8 +91,9 @@ CONTRIBKIT_GITHUB_LOGIN=
 CONTRIBKIT_MODE=sponsors
 
 ; Patreon provider.
-; Create v2 API key at https://www.patreon.com/portal/registration/register-clients
-; and use the "Creator’s Access Token".
+; Uses the Patreon API v2.
+; Register a v2 client at https://www.patreon.com/portal/registration/register-clients.
+; Set the Creator's Access Token, which includes the required campaign scopes.
 CONTRIBKIT_PATREON_TOKEN=
 
 ; OpenCollective provider.
