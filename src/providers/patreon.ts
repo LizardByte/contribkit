@@ -85,7 +85,7 @@ interface PatreonSponsorRecord {
 }
 
 /** `patron_status` is documented only as a nullable string; these two mark a lapsed sponsor. */
-const PAST_PATRON_STATUSES: readonly string[] = ['former_patron', 'declined_patron']
+const PAST_PATRON_STATUSES = new Set(['former_patron', 'declined_patron'])
 
 export async function fetchPatreonSponsors(token: string | undefined): Promise<Sponsorship[]> {
   if (!token)
@@ -151,7 +151,7 @@ export async function fetchPatreonSponsors(token: string | undefined): Promise<S
 
     // "former_patron" and "declined_patron" are both past sponsors
     const status = attributes?.patron_status
-    if (status != null && PAST_PATRON_STATUSES.includes(status))
+    if (status != null && PAST_PATRON_STATUSES.has(status))
       sponsor.monthlyDollars = -1
 
     return sponsor
