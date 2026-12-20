@@ -1,4 +1,5 @@
 import type { Provider, Sponsorship } from '../types.js'
+import { pipeline } from 'node:stream/promises'
 import { $fetch } from 'ofetch'
 
 export const LiberapayProvider: Provider = {
@@ -37,25 +38,31 @@ interface ExchangeRates {
   [key: string]: ExchangeRate
 }
 
+// fast-csv checks the buffered byte limit before splitting each chunk into rows.
+async function* splitCsvChunks(source: AsyncIterable<Uint8Array>) {
+  const chunkSize = 64 * 1024
+  for await (const chunk of source) {
+    for (let offset = 0; offset < chunk.length; offset += chunkSize)
+      yield chunk.subarray(offset, offset + chunkSize)
+  }
+}
+
 export async function fetchLiberapaySponsors(login?: string): Promise<Sponsorship[]> {
   if (!login)
     throw new Error('Liberapay login is required')
 
   // Fetch and parse public CSV data
   const csvUrl = `https://liberapay.com/${login}/patrons/public.csv`
-  const csvResponse = await $fetch<string>(csvUrl)
-  const rows: LiberapayRow[] = []
+  const csvResponse = await $fetch(csvUrl, { responseType: 'stream' })
+  if (!csvResponse)
+    return []
 
-  const { parseString } = await import('@fast-csv/parse')
-  await new Promise((resolve) => {
-    parseString(csvResponse, {
-      headers: true,
-      ignoreEmpty: true,
-      trim: true,
-    })
-      .on('data', row => rows.push(row))
-      .on('end', resolve)
-  })
+  const rows: LiberapayRow[] = []
+  const { parse } = await import('@fast-csv/parse')
+  const parser = parse({ headers: true, ignoreEmpty: true, trim: true })
+  parser.on('data', row => rows.push(row))
+
+  await pipeline(csvResponse, splitCsvChunks, parser)
 
   // Only fetch exchange rates if we have patrons with non-USD currencies
   const exchangeRates = rows.some(r => r.donation_currency !== 'USD')
