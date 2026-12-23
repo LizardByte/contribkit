@@ -148,12 +148,12 @@ There are two GitHub contributor providers available:
 Use **GitHubContributors** when you want to showcase everyone who has contributed to your project with their contribution counts.
 Use **GitHubContributions** when you want to understand where a single user's completed contributions (merged PRs) have gone, without overwhelming duplicates per repo under the same owner.
 
-**GitHubContributions accuracy**:
-- Counts only **merged** pull requests - open or closed-without-merge PRs are excluded
-- Discovers repos via **2 sources**:
-  1. **contributionsCollection** - Yearly commit timeline (full history) for discovering repositories you have committed to
-  2. **Search API** - Repositories where you have merged PRs (`is:pr is:merged author:login`)
-- When an owner has only one repo, the link points to that repo; otherwise to the owner profile
+**How GitHubContributions counts pull requests**
+
+- Reads every page of the user's **merged** pull requests through GitHub's GraphQL API, including histories with more than 1,000 results.
+- Counts PRs visible to the configured token, even when the repository is missing from the user's commit history. Use a token with access limited to public repositories for public images.
+- Links to the repository for a single project or to the owner's profile for multiple projects.
+- Applies `maxContributions` and `logarithmicScaling` to the displayed weight. The full count stays in `raw.totalPRs`.
 
 Run:
 

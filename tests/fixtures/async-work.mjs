@@ -57,127 +57,73 @@ function requestGate(size) {
   }
 }
 
-function repository(year) {
+function pullRequest(login, repo) {
+  const url = `https://github.com/${login}`
   return {
-    name: 'repo',
-    nameWithOwner: 'owner/repo',
-    url: `https://github.com/owner/repo?year=${year}`,
-    owner: { login: 'owner', url: 'https://github.com/owner', avatarUrl: 'avatar', __typename: 'User' },
+    repository: {
+      url: `${url}/${repo}`,
+      owner: { login, url, avatarUrl: `avatar-${login}`, __typename: 'Organization' },
+    },
   }
 }
 
-async function github(failYear) {
-  const finalYear = new Date().getFullYear()
-  const firstYear = finalYear - 13
-  const gate = requestGate(10)
-  const warnings = []
-  const completed = []
-  console.warn = (...args) => warnings.push(args.join(' '))
-
-  globalThis.fetch = async (_url, options) => {
-    const { query, variables } = JSON.parse(options.body)
-    if (query.includes('createdAt'))
-      return json({ data: { user: { createdAt: `${firstYear}-01-01T00:00:00Z` } } })
-    if (query.includes('contributionsCollection')) {
-      const year = Number(variables.from.slice(0, 4))
-      await gate.wait()
-      // The first year finishes last in the initial group.
-      if (year === firstYear)
-        await delay(30)
-      completed.push(year)
-      if (failYear && year === finalYear)
-        throw new Error('year unavailable')
-      return json({ data: { user: { contributionsCollection: {
-        commitContributionsByRepository: [{ repository: repository(year) }],
-      } } } })
-    }
-    if (query.includes('pageInfo'))
-      return json({ data: { search: { pageInfo: { hasNextPage: false, endCursor: null }, edges: [] } } })
-    return json({ data: { search: { issueCount: 3 } } })
-  }
-
-  const { fetchGitHubContributions } = await import('../../src/providers/githubContributions.ts')
-  const result = fetchGitHubContributions('test-token', 'contributor')
-  await gate.open()
-  const sponsorships = await result
-  gate.verify()
-  assert.notEqual(completed[0], firstYear)
-  assert.equal(sponsorships.length, 1)
-  assert.equal(sponsorships[0].sponsor.linkUrl, repository(failYear ? finalYear - 1 : finalYear).url)
-  assert.equal(sponsorships[0].monthlyDollars, 3)
-  assert.equal(warnings.length, failYear ? 1 : 0)
+function githubPage(nodes, hasNextPage, endCursor) {
+  return json({ data: { user: { pullRequests: { nodes, pageInfo: { hasNextPage, endCursor } } } } })
 }
 
-async function githubCounts() {
-  const repos = Array.from({ length: 25 }, (_, i) => ({
-    ...repository(new Date().getFullYear()),
-    nameWithOwner: `owner${i}/repo`,
-    owner: { ...repository(0).owner, login: `owner${i}` },
-  }))
-  const gate = requestGate(10)
-  const warnings = []
-  const completed = []
-  let active = 0
-  let maximum = 0
-  let releaseSlowRequest
-  const nextRequestStarted = new Promise(resolve => releaseSlowRequest = resolve)
-  console.warn = (...args) => warnings.push(args.join(' '))
-
+async function github() {
+  let page = 0
   globalThis.fetch = async (_url, options) => {
     const { query, variables } = JSON.parse(options.body)
-    if (query.includes('createdAt'))
-      return json({ data: { user: { createdAt: `${new Date().getFullYear()}-01-01T00:00:00Z` } } })
-    if (query.includes('contributionsCollection'))
-      return json({ data: { user: { contributionsCollection: {
-        commitContributionsByRepository: repos.map(repository => ({ repository })),
-      } } } })
-    if (query.includes('pageInfo'))
-      return json({ data: { search: { pageInfo: { hasNextPage: false, endCursor: null }, edges: [] } } })
+    assert.match(query, /user\(login: \$login\)/)
+    assert.match(query, /pullRequests\([^)]*states: \[MERGED\]/)
+    assert.match(query, /after: \$after/)
+    assert.equal(variables.login, 'contributor')
+    assert.equal(variables.after, page ? `cursor-${page}` : null)
+    page++
+    if (page <= 10)
+      return githubPage(Array.from({ length: 100 }, () => pullRequest('frequent', 'first')), true, `cursor-${page}`)
 
-    const index = Number(/repo:owner(\d+)\/repo/.exec(variables.q)[1])
-    active++
-    maximum = Math.max(maximum, active)
-    try {
-      await gate.wait()
-      // A batch barrier would keep request 10 queued behind request 0.
-      if (index === 0) {
-        let timer
-        try {
-          await Promise.race([
-            nextRequestStarted,
-            new Promise((_, reject) => {
-              timer = setTimeout(() => reject(new Error('PR-count requests stalled behind a batch barrier')), 1000)
-            }),
-          ])
-        }
-        finally {
-          clearTimeout(timer)
-        }
-      }
-      if (index === 10)
-        releaseSlowRequest()
-      completed.push(index)
-      if (index === 3)
-        return new Response('count unavailable', { status: 400 })
-      return json({ data: { search: { issueCount: index === 4 ? 0 : 1 } } })
-    }
-    finally {
-      active--
-    }
+    assert.equal(page, 11)
+    return githubPage([
+      pullRequest('frequent', 'second'),
+      pullRequest('older', 'only'),
+      pullRequest('older', 'only'),
+    ], false, 'last-cursor')
   }
 
   const { fetchGitHubContributions } = await import('../../src/providers/githubContributions.ts')
-  const result = fetchGitHubContributions('test-token', 'contributor')
-  await gate.open()
-  const sponsorships = await result
-  assert.equal(active, 0)
-  assert.equal(maximum, 10)
-  assert.equal(completed.length, repos.length)
-  assert.ok(completed.indexOf(10) < completed.indexOf(0))
-  assert.deepEqual(sponsorships.map(ship => ship.sponsor.login),
-    repos.filter((_, i) => i !== 3 && i !== 4).map(repo => repo.owner.login))
-  assert.ok(sponsorships.every(ship => ship.monthlyDollars === 1))
-  assert.equal(warnings.length, 1)
+  const results = await fetchGitHubContributions('test-token', 'contributor', 100)
+  assert.equal(page, 11)
+  assert.deepEqual(results.map(({ sponsor, monthlyDollars, raw }) =>
+    [sponsor.login, sponsor.linkUrl, monthlyDollars, raw.totalPRs, raw.repoCount]), [
+    ['frequent', 'https://github.com/frequent', 100, 1001, 2],
+    ['older', 'https://github.com/older/only', 2, 2, 1],
+  ])
+}
+
+async function githubFailure() {
+  let nextPage
+  globalThis.fetch = async (_url, options) => {
+    const { variables } = JSON.parse(options.body)
+    if (variables.after === null)
+      return githubPage([pullRequest('owner', 'repo')], true, 'next')
+    return nextPage
+  }
+
+  const { fetchGitHubContributions } = await import('../../src/providers/githubContributions.ts')
+  nextPage = json({ errors: [{ message: 'page unavailable' }], data: { user: null } })
+  await assert.rejects(fetchGitHubContributions('test-token', 'contributor'), /page unavailable/)
+  nextPage = githubPage([], true, 'next')
+  await assert.rejects(fetchGitHubContributions('test-token', 'contributor'), /cursor/)
+  nextPage = githubPage([], true, null)
+  await assert.rejects(fetchGitHubContributions('test-token', 'contributor'), /cursor/)
+}
+
+async function githubEmpty() {
+  globalThis.fetch = async () => githubPage([], false, null)
+  const { fetchGitHubContributions } = await import('../../src/providers/githubContributions.ts')
+  assert.deepEqual(await fetchGitHubContributions('test-token', 'contributor'), [])
 }
 
 async function gitlab() {
@@ -263,9 +209,9 @@ async function circles(failImage) {
 }
 
 const scenarios = {
-  'github': () => github(false),
-  'github-failure': () => github(true),
-  'github-counts': githubCounts,
+  'github': github,
+  'github-failure': githubFailure,
+  'github-empty': githubEmpty,
   'gitlab': gitlab,
   'circles': () => circles(false),
   'circles-failure': () => circles(true),
