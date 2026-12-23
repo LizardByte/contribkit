@@ -12,19 +12,19 @@ function runScenario(scenario) {
   ], { encoding: 'utf8', timeout: 10000 })
 }
 
-describe('independent asynchronous work', () => {
+describe('asynchronous work', () => {
   it.each([
     {
-      name: 'overlaps yearly queries with a cap and keeps year order when deduplicating',
+      name: 'counts merged PRs beyond 1,000 and groups distinct repositories by owner',
       scenario: 'github',
     },
     {
-      name: 'retains successful years when one contribution query fails',
+      name: 'rejects incomplete GitHub results on API errors or stalled pagination',
       scenario: 'github-failure',
     },
     {
-      name: 'keeps PR-count requests capped and fills free slots without waiting for a batch',
-      scenario: 'github-counts',
+      name: 'handles an empty merged PR history and stops at the final page',
+      scenario: 'github-empty',
     },
     {
       name: 'overlaps GitLab lookups with a cap, preserving contributor order and partial results',
