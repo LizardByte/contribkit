@@ -128,7 +128,7 @@ function convertToSponsorships(
   logarithmicScaling?: boolean,
 ): Sponsorship[] {
   return aggregated
-    .sort((a, b) => b.totalPRs - a.totalPRs)
+    .toSorted((a, b) => b.totalPRs - a.totalPRs)
     .map(({ owner, totalPRs, repoUrls }) => {
       const scaledPRs = applyContributionScaling(totalPRs, maxContributions, logarithmicScaling)
       const linkUrl = repoUrls.size === 1 ? Array.from(repoUrls)[0] : owner.url
